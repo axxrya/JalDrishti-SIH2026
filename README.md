@@ -1,1 +1,1 @@
-# JalDrishti--SIH2026
+# JalDrishti-SIH2026
