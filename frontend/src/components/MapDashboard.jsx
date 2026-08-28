@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { 
   MapContainer, 
   TileLayer, 
@@ -6,23 +6,22 @@ import {
   Marker, 
   Popup, 
   Circle,
-  useMap,
   useMapEvents 
 } from 'react-leaflet';
 import L from 'leaflet';
 import { 
-  Building2, 
   Layers, 
-  Eye, 
-  EyeOff, 
   MapPin, 
-  CloudRain,
-  Radio,
+  CloudRain, 
+  Building2, 
+  Waves,
+  Eye,
   Sliders,
-  Maximize2
+  CheckSquare,
+  Square
 } from 'lucide-react';
 
-// Fix standard Leaflet default icon path
+// Fix standard Leaflet default icon URL
 delete L.Icon.Default.prototype._getIconUrl;
 L.Icon.Default.mergeOptions({
   iconRetinaUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/marker-icon-2x.png',
@@ -30,68 +29,68 @@ L.Icon.Default.mergeOptions({
   shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/marker-shadow.png',
 });
 
-// Custom HTML Icons for Infrastructure POIs
-const createCustomPoiIcon = (type, emoji, color) => {
+// Custom POI HTML Icons with SVGs
+const createPoiIcon = (type, emoji, bgColor) => {
   return L.divIcon({
-    className: 'custom-poi-marker-container',
+    className: 'custom-poi-marker',
     html: `
       <div style="
-        background: ${color};
-        width: 30px;
-        height: 30px;
+        background: ${bgColor};
+        width: 32px;
+        height: 32px;
         border-radius: 50%;
         display: flex;
         align-items: center;
         justify-content: center;
-        border: 2px solid white;
-        box-shadow: 0 4px 10px rgba(0,0,0,0.5);
-        font-size: 14px;
+        border: 2px solid #ffffff;
+        box-shadow: 0 4px 12px rgba(0,0,0,0.6);
+        font-size: 15px;
+        cursor: pointer;
       ">
         ${emoji}
       </div>
     `,
-    iconSize: [30, 30],
-    iconAnchor: [15, 15],
+    iconSize: [32, 32],
+    iconAnchor: [16, 16],
     popupAnchor: [0, -18]
   });
 };
 
-const hospitalIcon = createCustomPoiIcon('hospital', '🏥', '#ef4444');
-const roadIcon = createCustomPoiIcon('major_road', '🛣️', '#f59e0b');
-const metroIcon = createCustomPoiIcon('metro', '🚇', '#3b82f6');
-const pumpIcon = createCustomPoiIcon('pumping_station', '⚙️', '#8b5cf6');
-const schoolIcon = createCustomPoiIcon('school', '🏫', '#10b981');
-const powerIcon = createCustomPoiIcon('power_substation', '⚡', '#eab308');
+const hospitalIcon = createPoiIcon('hospital', '🏥', '#ef4444');
+const roadIcon = createPoiIcon('major_road', '🛣️', '#f59e0b');
+const metroIcon = createPoiIcon('metro', '🚇', '#3b82f6');
+const pumpIcon = createPoiIcon('pumping_station', '⚙️', '#8b5cf6');
+const schoolIcon = createPoiIcon('school', '🏫', '#10b981');
+const powerIcon = createPoiIcon('power_substation', '⚡', '#eab308');
 
 const createAwsGaugeIcon = (station) => {
   const isHeavy = station.rainfall_rate_mm_hr >= 64.5;
-  const isBurst = station.rainfall_rate_mm_hr >= 80.0;
   return L.divIcon({
-    className: 'custom-aws-gauge-container',
+    className: 'custom-aws-gauge',
     html: `
       <div style="
-        background: ${isHeavy ? 'rgba(220, 38, 38, 0.95)' : 'rgba(15, 23, 42, 0.95)'};
+        background: ${isHeavy ? 'rgba(220, 38, 38, 0.95)' : 'rgba(15, 23, 42, 0.92)'};
         color: white;
         border: 2px solid ${isHeavy ? '#ef4444' : '#06b6d4'};
-        padding: 3px 6px;
+        padding: 3px 7px;
         border-radius: 6px;
         font-size: 11px;
         font-weight: 700;
         font-family: 'JetBrains Mono', monospace;
-        box-shadow: 0 3px 8px rgba(0,0,0,0.6);
+        box-shadow: 0 4px 10px rgba(0,0,0,0.7);
         white-space: nowrap;
         display: flex;
         align-items: center;
         gap: 4px;
-        ${isHeavy ? 'animation: alert-pulse 1.5s infinite;' : ''}
+        cursor: pointer;
       ">
         <span>🌧️</span>
         <span>${station.rainfall_rate_mm_hr.toFixed(1)} mm/h</span>
       </div>
     `,
-    iconSize: [80, 26],
-    iconAnchor: [40, 13],
-    popupAnchor: [0, -14]
+    iconSize: [85, 26],
+    iconAnchor: [42, 13],
+    popupAnchor: [0, -15]
   });
 };
 
@@ -109,7 +108,6 @@ function MapClickObserver({ onMapClick }) {
 
 export default function MapDashboard({
   gridGeojson,
-  cells,
   facilities,
   stations,
   selectedCellId,
@@ -117,22 +115,23 @@ export default function MapDashboard({
   onMapClickCloudburst,
   isCloudburstPainterActive
 }) {
+  // Layer toggles
   const [showGrid, setShowGrid] = useState(true);
   const [showBuffers, setShowBuffers] = useState(true);
   const [showFacilities, setShowFacilities] = useState(true);
   const [showStations, setShowStations] = useState(true);
   const [colorMode, setColorMode] = useState('flood_prob'); // 'flood_prob' or 'impact_score'
-  const [basemap, setBasemap] = useState('dark'); // 'dark' or 'osm' or 'satellite'
+  const [basemap, setBasemap] = useState('dark'); // 'dark', 'satellite', 'osm'
 
-  // Color generator for 250m grid polygons
+  // Dynamic Color calculation for 250m cells
   const getCellFillColor = (props) => {
     if (colorMode === 'impact_score') {
       const score = props.impact_score || 0;
-      if (score >= 0.80) return '#dc2626'; // Red
-      if (score >= 0.50) return '#ea580c'; // Orange
-      if (score >= 0.25) return '#d97706'; // Amber
-      if (score > 0.05) return '#22c55e'; // Green
-      return '#334155'; // Neutral
+      if (score >= 0.80) return '#ef4444'; // Red
+      if (score >= 0.50) return '#f97316'; // Orange
+      if (score >= 0.25) return '#f59e0b'; // Amber
+      if (score > 0.05) return '#10b981'; // Green
+      return '#334155'; // Neutral Slate
     } else {
       // Flood Probability mode
       const prob = props.flood_probability || 0;
@@ -145,12 +144,12 @@ export default function MapDashboard({
 
   const getCellOpacity = (props) => {
     const isSelected = props.cell_id === selectedCellId;
-    if (isSelected) return 0.85;
+    if (isSelected) return 0.88;
     const prob = props.flood_probability || 0;
-    if (prob >= 0.80) return 0.75;
-    if (prob >= 0.60) return 0.60;
-    if (prob >= 0.30) return 0.45;
-    return 0.25;
+    if (prob >= 0.80) return 0.78;
+    if (prob >= 0.60) return 0.65;
+    if (prob >= 0.30) return 0.50;
+    return 0.28;
   };
 
   const styleGridFeature = (feature) => {
@@ -174,9 +173,9 @@ export default function MapDashboard({
       mouseover: (e) => {
         const l = e.target;
         l.setStyle({
-          weight: 2,
+          weight: 2.5,
           color: '#38bdf8',
-          fillOpacity: Math.min(1.0, (props.flood_probability || 0.3) + 0.3),
+          fillOpacity: Math.min(1.0, (props.flood_probability || 0.3) + 0.35),
         });
       },
       mouseout: (e) => {
@@ -193,14 +192,13 @@ export default function MapDashboard({
     if (basemap === 'osm') {
       return 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
     }
-    // Dark Canvas
     return 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png';
   };
 
   return (
-    <div className="relative w-full h-[calc(100vh-105px)] bg-slate-950 overflow-hidden">
+    <div className="relative w-full h-full min-h-[550px] bg-slate-950 rounded-xl overflow-hidden border border-white/10 shadow-2xl">
       
-      {/* Cloudburst Painter Active Notification */}
+      {/* Cloudburst Painter Active Banner */}
       {isCloudburstPainterActive && (
         <div className="absolute top-4 left-1/2 -translate-x-1/2 z-[1000] bg-cyan-500 text-slate-950 font-bold px-4 py-1.5 rounded-full shadow-lg shadow-cyan-500/50 flex items-center gap-2 text-xs animate-bounce border-2 border-white">
           <CloudRain className="w-4 h-4" />
@@ -208,67 +206,71 @@ export default function MapDashboard({
         </div>
       )}
 
-      {/* Floating Map Legend & Layer Controls */}
-      <div className="absolute top-4 right-4 z-[900] flex flex-col gap-2 pointer-events-auto">
+      {/* Floating Layer Controls & Legend Drawer */}
+      <div className="absolute top-4 right-4 z-[900] flex flex-col gap-2.5 max-w-[260px] pointer-events-auto">
         
-        {/* Layer Toggles Card */}
-        <div className="glass-card p-3 text-xs w-60 border-slate-700/80">
-          <div className="flex items-center justify-between font-bold text-white mb-2 pb-1.5 border-b border-slate-700">
+        {/* Layer Controls Card */}
+        <div className="glass-panel p-3 text-xs bg-[#0b1120]/90 backdrop-blur-md border border-white/15 shadow-xl">
+          <div className="flex items-center justify-between font-bold text-white mb-2 pb-1.5 border-b border-white/10">
             <span className="flex items-center gap-1.5 font-heading">
-              <Layers className="w-3.5 h-3.5 text-cyan-400" /> GIS Layers & Overlay
+              <Layers className="w-4 h-4 text-cyan-400" /> Map GIS Layers
             </span>
           </div>
 
           <div className="space-y-1.5 text-slate-300">
-            <label className="flex items-center justify-between cursor-pointer hover:text-white">
+            <label className="flex items-center justify-between cursor-pointer hover:text-white select-none">
               <span>250m Spatial Grid</span>
               <input 
                 type="checkbox" 
                 checked={showGrid} 
                 onChange={(e) => setShowGrid(e.target.checked)} 
-                className="rounded accent-cyan-500 cursor-pointer"
+                className="rounded accent-cyan-500 cursor-pointer h-4 w-4"
               />
             </label>
 
-            <label className="flex items-center justify-between cursor-pointer hover:text-white">
-              <span>Critical Facilities (500m)</span>
+            <label className="flex items-center justify-between cursor-pointer hover:text-white select-none">
+              <span>Critical Facilities (POIs)</span>
               <input 
                 type="checkbox" 
                 checked={showFacilities} 
                 onChange={(e) => setShowFacilities(e.target.checked)} 
-                className="rounded accent-cyan-500 cursor-pointer"
+                className="rounded accent-cyan-500 cursor-pointer h-4 w-4"
               />
             </label>
 
-            <label className="flex items-center justify-between cursor-pointer hover:text-white">
-              <span>Infrastructure 500m Buffers</span>
+            <label className="flex items-center justify-between cursor-pointer hover:text-white select-none">
+              <span>500m Impact Buffers</span>
               <input 
                 type="checkbox" 
                 checked={showBuffers} 
                 onChange={(e) => setShowBuffers(e.target.checked)} 
-                className="rounded accent-cyan-500 cursor-pointer"
+                className="rounded accent-cyan-500 cursor-pointer h-4 w-4"
               />
             </label>
 
-            <label className="flex items-center justify-between cursor-pointer hover:text-white">
+            <label className="flex items-center justify-between cursor-pointer hover:text-white select-none">
               <span>IMD Weather Gauges</span>
               <input 
                 type="checkbox" 
                 checked={showStations} 
                 onChange={(e) => setShowStations(e.target.checked)} 
-                className="rounded accent-cyan-500 cursor-pointer"
+                className="rounded accent-cyan-500 cursor-pointer h-4 w-4"
               />
             </label>
           </div>
 
-          {/* Color Mode Switcher */}
-          <div className="mt-3 pt-2 border-t border-slate-800">
-            <span className="text-[10px] text-slate-400 block mb-1 font-semibold uppercase tracking-wider">Choropleth Mode:</span>
-            <div className="grid grid-cols-2 gap-1 bg-slate-900 p-1 rounded border border-slate-800">
+          {/* Choropleth Mode */}
+          <div className="mt-3 pt-2 border-t border-white/10">
+            <span className="text-[10px] text-slate-400 block mb-1 font-semibold uppercase tracking-wider">
+              Choropleth Coloring:
+            </span>
+            <div className="grid grid-cols-2 gap-1 bg-slate-950 p-1 rounded border border-white/10">
               <button
                 onClick={() => setColorMode('flood_prob')}
                 className={`py-1 text-[10px] font-bold rounded transition ${
-                  colorMode === 'flood_prob' ? 'bg-cyan-500 text-slate-950 shadow' : 'text-slate-400 hover:text-white'
+                  colorMode === 'flood_prob' 
+                    ? 'bg-cyan-500 text-slate-950 shadow' 
+                    : 'text-slate-400 hover:text-white'
                 }`}
               >
                 Flood Prob %
@@ -276,7 +278,9 @@ export default function MapDashboard({
               <button
                 onClick={() => setColorMode('impact_score')}
                 className={`py-1 text-[10px] font-bold rounded transition ${
-                  colorMode === 'impact_score' ? 'bg-cyan-500 text-slate-950 shadow' : 'text-slate-400 hover:text-white'
+                  colorMode === 'impact_score' 
+                    ? 'bg-cyan-500 text-slate-950 shadow' 
+                    : 'text-slate-400 hover:text-white'
                 }`}
               >
                 Impact Score
@@ -284,25 +288,39 @@ export default function MapDashboard({
             </div>
           </div>
 
-          {/* Basemap Switcher */}
-          <div className="mt-2 pt-2 border-t border-slate-800">
-            <span className="text-[10px] text-slate-400 block mb-1 font-semibold uppercase tracking-wider">Basemap:</span>
+          {/* Basemap Tiles */}
+          <div className="mt-2.5 pt-2 border-t border-white/10">
+            <span className="text-[10px] text-slate-400 block mb-1 font-semibold uppercase tracking-wider">
+              Basemap Tiles:
+            </span>
             <div className="grid grid-cols-3 gap-1 text-[10px] font-medium text-center">
               <button
                 onClick={() => setBasemap('dark')}
-                className={`py-0.5 rounded border ${basemap === 'dark' ? 'border-cyan-400 text-cyan-400 bg-cyan-950/40' : 'border-slate-800 text-slate-400'}`}
+                className={`py-1 rounded border transition ${
+                  basemap === 'dark' 
+                    ? 'border-cyan-400 text-cyan-400 bg-cyan-950/50 font-bold' 
+                    : 'border-slate-800 text-slate-400 hover:text-white'
+                }`}
               >
                 Dark
               </button>
               <button
                 onClick={() => setBasemap('satellite')}
-                className={`py-0.5 rounded border ${basemap === 'satellite' ? 'border-cyan-400 text-cyan-400 bg-cyan-950/40' : 'border-slate-800 text-slate-400'}`}
+                className={`py-1 rounded border transition ${
+                  basemap === 'satellite' 
+                    ? 'border-cyan-400 text-cyan-400 bg-cyan-950/50 font-bold' 
+                    : 'border-slate-800 text-slate-400 hover:text-white'
+                }`}
               >
                 Satellite
               </button>
               <button
                 onClick={() => setBasemap('osm')}
-                className={`py-0.5 rounded border ${basemap === 'osm' ? 'border-cyan-400 text-cyan-400 bg-cyan-950/40' : 'border-slate-800 text-slate-400'}`}
+                className={`py-1 rounded border transition ${
+                  basemap === 'osm' 
+                    ? 'border-cyan-400 text-cyan-400 bg-cyan-950/50 font-bold' 
+                    : 'border-slate-800 text-slate-400 hover:text-white'
+                }`}
               >
                 OSM
               </button>
@@ -311,8 +329,8 @@ export default function MapDashboard({
 
         </div>
 
-        {/* Risk Color Legend */}
-        <div className="glass-card p-2.5 text-xs w-60 border-slate-700/80">
+        {/* Legend Card */}
+        <div className="glass-panel p-3 text-xs bg-[#0b1120]/90 backdrop-blur-md border border-white/15 shadow-xl">
           <span className="text-[10px] text-slate-400 block mb-1.5 font-bold uppercase tracking-wider">
             {colorMode === 'flood_prob' ? 'Waterlogging Risk Level' : 'Infrastructure Impact Score'}
           </span>
@@ -363,7 +381,7 @@ export default function MapDashboard({
         className="w-full h-full"
       >
         <TileLayer
-          attribution='&copy; <a href="https://carto.com/">CARTO</a> | Kolkata Municipal Corp'
+          attribution='&copy; CARTO | KMC GIS'
           url={getTileLayerUrl()}
         />
 
@@ -372,7 +390,7 @@ export default function MapDashboard({
         {/* 250m x 250m Grid Polygons */}
         {showGrid && gridGeojson && (
           <GeoJSON
-            key={`grid-${colorMode}-${selectedCellId}-${basemap}`}
+            key={`grid-${colorMode}-${selectedCellId}-${basemap}-${showGrid}`}
             data={gridGeojson}
             style={styleGridFeature}
             onEachFeature={onEachCellFeature}
@@ -387,10 +405,10 @@ export default function MapDashboard({
             radius={fac.facility_type === 'major_road' ? 350 : 500}
             pathOptions={{
               color: fac.facility_type === 'hospital' ? '#ef4444' : fac.facility_type === 'major_road' ? '#f59e0b' : '#3b82f6',
-              weight: 1,
-              dashArray: '4, 6',
+              weight: 1.5,
+              dashArray: '5, 5',
               fillColor: fac.facility_type === 'hospital' ? '#ef4444' : '#3b82f6',
-              fillOpacity: 0.06,
+              fillOpacity: 0.08,
             }}
           />
         ))}
@@ -411,17 +429,17 @@ export default function MapDashboard({
               icon={icon}
             >
               <Popup>
-                <div className="p-1 max-w-xs text-xs space-y-1">
-                  <div className="font-bold text-sm text-cyan-400 flex items-center gap-1">
-                    <span>{fac.name}</span>
+                <div className="p-1 max-w-xs text-xs space-y-1.5">
+                  <div className="font-bold text-sm text-cyan-400">
+                    {fac.name}
                   </div>
                   <div className="text-slate-300">
-                    <span className="text-slate-400">Type: </span>
+                    <span className="text-slate-400">Facility Type: </span>
                     <span className="font-semibold uppercase text-white">{fac.facility_type.replace('_', ' ')}</span>
                   </div>
                   <div className="text-slate-300">
-                    <span className="text-slate-400">Ward: </span>
-                    <span className="font-semibold text-white">{fac.ward_no} ({fac.ward_name})</span>
+                    <span className="text-slate-400">KMC Ward: </span>
+                    <span className="font-semibold text-white">Ward {fac.ward_no} ({fac.ward_name})</span>
                   </div>
                   <div className="text-slate-300">
                     <span className="text-slate-400">Criticality Weight: </span>
@@ -446,22 +464,18 @@ export default function MapDashboard({
             icon={createAwsGaugeIcon(station)}
           >
             <Popup>
-              <div className="p-1 max-w-xs text-xs space-y-1">
+              <div className="p-1 max-w-xs text-xs space-y-1.5">
                 <div className="font-bold text-sm text-cyan-400 flex items-center gap-1">
                   <CloudRain className="w-4 h-4" />
                   <span>{station.station_name}</span>
                 </div>
                 <div className="text-slate-300">
-                  <span className="text-slate-400">Current Rate: </span>
+                  <span className="text-slate-400">Precipitation Rate: </span>
                   <span className="font-mono font-bold text-white text-sm">{station.rainfall_rate_mm_hr.toFixed(1)} mm/hr</span>
                 </div>
                 <div className="text-slate-300">
                   <span className="text-slate-400">1h Accumulation: </span>
                   <span className="font-mono text-white">{station.rainfall_1h_mm.toFixed(1)} mm</span>
-                </div>
-                <div className="text-slate-300">
-                  <span className="text-slate-400">3h Accumulation: </span>
-                  <span className="font-mono text-white">{station.rainfall_3h_mm.toFixed(1)} mm</span>
                 </div>
                 {station.is_heavy && (
                   <div className="bg-red-500/20 text-red-300 border border-red-500/40 px-2 py-1 rounded font-bold text-[11px] uppercase mt-1">

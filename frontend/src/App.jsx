@@ -1,15 +1,21 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import Sidebar from './components/Sidebar';
 import Header from './components/Header';
+import KPICards from './components/KPICards';
 import MapDashboard from './components/MapDashboard';
 import CellInspector from './components/CellInspector';
 import AlertFeedPanel from './components/AlertFeedPanel';
 import InfrastructureMatrix from './components/InfrastructureMatrix';
 import SimulationControls from './components/SimulationControls';
-import SMSDispatchModal from './components/SMSDispatchModal';
 import DispatchLogViewer from './components/DispatchLogViewer';
+import SettingsPanel from './components/SettingsPanel';
+import HelpModal from './components/HelpModal';
+import AIChatAssistant from './components/AIChatAssistant';
+import SMSDispatchModal from './components/SMSDispatchModal';
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState('map'); // 'map', 'matrix', 'simulation', 'dispatch'
+  const [activeTab, setActiveTab] = useState('map'); // 'map', 'matrix', 'simulation', 'dispatch', 'settings'
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   
   // Data states
   const [stats, setStats] = useState(null);
@@ -32,6 +38,7 @@ export default function App() {
 
   // Modals & Tools
   const [dispatchModalAlert, setDispatchModalAlert] = useState(null);
+  const [isHelpModalOpen, setIsHelpModalOpen] = useState(false);
   const [isCloudburstPainterActive, setIsCloudburstPainterActive] = useState(false);
   const [loading, setLoading] = useState(true);
 
@@ -81,7 +88,6 @@ export default function App() {
 
   useEffect(() => {
     fetchData();
-    // 10-second polling for live updates
     const interval = setInterval(fetchData, 10000);
     return () => clearInterval(interval);
   }, [fetchData]);
@@ -98,7 +104,6 @@ export default function App() {
       setSelectedCell(cellData);
       setShapData(shapRes);
 
-      // Find nearby facilities from ranked zones or filter facilities
       const matchingRanked = rankedZones.find((z) => z.cell_id === cellId);
       if (matchingRanked && matchingRanked.nearby_facilities) {
         setCellNearbyFacilities(matchingRanked.nearby_facilities);
@@ -170,76 +175,95 @@ export default function App() {
     }
   };
 
-  // Handle SMS modal dispatch success
   const handleDispatchSuccess = (result) => {
     setDispatchLogs((prev) => [result, ...prev]);
     fetchData();
   };
 
   return (
-    <div className="min-h-screen bg-[#070b14] text-slate-100 flex flex-col font-main selection:bg-cyan-500 selection:text-slate-950">
+    <div className="flex h-screen w-screen overflow-hidden bg-[#070b14] text-slate-100 font-main">
       
-      {/* Top Bar Header */}
-      <Header
-        stats={stats}
-        tier1Alerts={tier1Alerts}
-        currentScenario={currentScenario}
-        scenarios={scenarios}
-        onSelectScenario={handleSelectScenario}
+      {/* Left Collapsible Sidebar */}
+      <Sidebar
         activeTab={activeTab}
         setActiveTab={setActiveTab}
-        onOpenDispatchModal={(alert) => setDispatchModalAlert(alert)}
+        isCollapsed={isSidebarCollapsed}
+        setIsCollapsed={setIsSidebarCollapsed}
+        tier1AlertCount={tier1Alerts?.length || 0}
+        onOpenHelp={() => setIsHelpModalOpen(true)}
       />
 
-      {/* Main Content Area */}
-      <main className="flex-1 relative overflow-hidden">
+      {/* Main Content Layout */}
+      <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
         
-        {/* Tab 1: GIS Command Map & Live Alerts */}
-        {activeTab === 'map' && (
-          <div className="w-full h-full flex flex-col lg:flex-row">
-            
-            {/* Left/Center: Interactive Map */}
-            <div className="flex-1 relative h-[60vh] lg:h-[calc(100vh-105px)]">
-              <MapDashboard
-                gridGeojson={gridGeojson}
-                cells={cells}
-                facilities={facilities}
-                stations={stations}
-                selectedCellId={selectedCellId}
-                onSelectCell={handleSelectCell}
-                onMapClickCloudburst={handleMapClickCloudburst}
-                isCloudburstPainterActive={isCloudburstPainterActive}
+        {/* Top Header */}
+        <Header
+          tier1Alerts={tier1Alerts}
+          currentScenario={currentScenario}
+          scenarios={scenarios}
+          onSelectScenario={handleSelectScenario}
+          onOpenHelp={() => setIsHelpModalOpen(true)}
+          onOpenDispatchModal={(alert) => setDispatchModalAlert(alert)}
+        />
+
+        {/* Dynamic View Panel */}
+        <div className="flex-1 overflow-y-auto overflow-x-hidden p-4 space-y-4">
+          
+          {/* TAB 1: GIS Map View */}
+          {activeTab === 'map' && (
+            <div className="space-y-4 h-full flex flex-col">
+              
+              {/* KPI Cards Grid */}
+              <KPICards 
+                stats={stats} 
+                isHeavyRain={tier1Alerts && tier1Alerts.length > 0} 
               />
+
+              {/* Map + Live Feed Split */}
+              <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-4 min-h-[550px]">
+                
+                {/* Centerpiece Map (8 Cols on large) */}
+                <div className="lg:col-span-8 xl:col-span-9 h-full min-h-[500px]">
+                  <MapDashboard
+                    gridGeojson={gridGeojson}
+                    facilities={facilities}
+                    stations={stations}
+                    selectedCellId={selectedCellId}
+                    onSelectCell={handleSelectCell}
+                    onMapClickCloudburst={handleMapClickCloudburst}
+                    isCloudburstPainterActive={isCloudburstPainterActive}
+                  />
+                </div>
+
+                {/* Right: Live Alerts Feed Panel (4 Cols on large) */}
+                <div className="lg:col-span-4 xl:col-span-3 h-full min-h-[400px]">
+                  <AlertFeedPanel
+                    alerts={activeAlerts}
+                    onOpenDispatchModal={(alert) => setDispatchModalAlert(alert)}
+                  />
+                </div>
+
+              </div>
+
+              {/* Slide-out Cell Inspector */}
+              {selectedCell && (
+                <CellInspector
+                  cell={selectedCell}
+                  shapData={shapData}
+                  nearbyFacilities={cellNearbyFacilities}
+                  onClose={() => {
+                    setSelectedCell(null);
+                    setSelectedCellId(null);
+                  }}
+                  onOpenDispatchModal={(alert) => setDispatchModalAlert(alert)}
+                />
+              )}
+
             </div>
+          )}
 
-            {/* Right Side: Live Alert Feed Panel */}
-            <div className="w-full lg:w-[380px] xl:w-[420px] h-[40vh] lg:h-[calc(100vh-105px)] p-3 bg-slate-950/80 border-t lg:border-t-0 lg:border-l border-slate-800 flex flex-col">
-              <AlertFeedPanel
-                alerts={activeAlerts}
-                onOpenDispatchModal={(alert) => setDispatchModalAlert(alert)}
-              />
-            </div>
-
-            {/* Slide-out Cell Inspector */}
-            {selectedCell && (
-              <CellInspector
-                cell={selectedCell}
-                shapData={shapData}
-                nearbyFacilities={cellNearbyFacilities}
-                onClose={() => {
-                  setSelectedCell(null);
-                  setSelectedCellId(null);
-                }}
-                onOpenDispatchModal={(alert) => setDispatchModalAlert(alert)}
-              />
-            )}
-
-          </div>
-        )}
-
-        {/* Tab 2: Infrastructure Priority Matrix */}
-        {activeTab === 'matrix' && (
-          <div className="h-[calc(100vh-105px)] overflow-y-auto">
+          {/* TAB 2: Infrastructure Priority Matrix */}
+          {activeTab === 'matrix' && (
             <InfrastructureMatrix
               rankedZones={rankedZones}
               onSelectCell={(cellId) => {
@@ -248,12 +272,10 @@ export default function App() {
               }}
               onOpenDispatchModal={(alert) => setDispatchModalAlert(alert)}
             />
-          </div>
-        )}
+          )}
 
-        {/* Tab 3: Simulation & Weather Studio */}
-        {activeTab === 'simulation' && (
-          <div className="h-[calc(100vh-105px)] overflow-y-auto">
+          {/* TAB 3: Simulation Studio */}
+          {activeTab === 'simulation' && (
             <SimulationControls
               scenarios={scenarios}
               currentScenario={currentScenario}
@@ -265,17 +287,33 @@ export default function App() {
                 if (val) setActiveTab('map');
               }}
             />
-          </div>
-        )}
+          )}
 
-        {/* Tab 4: SMS / IVR Broadcast Logs */}
-        {activeTab === 'dispatch' && (
-          <div className="h-[calc(100vh-105px)] overflow-y-auto">
+          {/* TAB 4: SMS / IVR Broadcast Logs */}
+          {activeTab === 'dispatch' && (
             <DispatchLogViewer logs={dispatchLogs} />
-          </div>
-        )}
+          )}
 
-      </main>
+          {/* TAB 5: Settings */}
+          {activeTab === 'settings' && (
+            <SettingsPanel />
+          )}
+
+        </div>
+
+      </div>
+
+      {/* Floating AI Chat Assistant */}
+      <AIChatAssistant 
+        stats={stats} 
+        rankedZones={rankedZones} 
+        tier1Alerts={tier1Alerts} 
+      />
+
+      {/* Help / Onboarding Modal */}
+      {isHelpModalOpen && (
+        <HelpModal onClose={() => setIsHelpModalOpen(false)} />
+      )}
 
       {/* SMS Dispatch Modal */}
       {dispatchModalAlert && (
