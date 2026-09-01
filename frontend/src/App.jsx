@@ -12,6 +12,7 @@ import SettingsPanel from './components/SettingsPanel';
 import HelpModal from './components/HelpModal';
 import AIChatAssistant from './components/AIChatAssistant';
 import SMSDispatchModal from './components/SMSDispatchModal';
+import { audioAlert } from './utils/audioAlert';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState('map'); // 'map', 'matrix', 'simulation', 'dispatch', 'settings'
@@ -36,11 +37,31 @@ export default function App() {
   const [shapData, setShapData] = useState(null);
   const [cellNearbyFacilities, setCellNearbyFacilities] = useState([]);
 
+  // Audio state
+  const [isAudioMuted, setIsAudioMuted] = useState(audioAlert.isMuted);
+  const [isAudioEnabled, setIsAudioEnabled] = useState(audioAlert.isEnabled);
+
   // Modals & Tools
   const [dispatchModalAlert, setDispatchModalAlert] = useState(null);
   const [isHelpModalOpen, setIsHelpModalOpen] = useState(false);
   const [isCloudburstPainterActive, setIsCloudburstPainterActive] = useState(false);
   const [loading, setLoading] = useState(true);
+
+  // Unlock AudioContext on first user interaction anywhere
+  useEffect(() => {
+    const unlockAudio = () => {
+      audioAlert.init();
+      window.removeEventListener('click', unlockAudio);
+      window.removeEventListener('keydown', unlockAudio);
+    };
+    window.addEventListener('click', unlockAudio);
+    window.addEventListener('keydown', unlockAudio);
+
+    return () => {
+      window.removeEventListener('click', unlockAudio);
+      window.removeEventListener('keydown', unlockAudio);
+    };
+  }, []);
 
   // Fetch all core system data
   const fetchData = useCallback(async () => {
@@ -91,6 +112,18 @@ export default function App() {
     const interval = setInterval(fetchData, 10000);
     return () => clearInterval(interval);
   }, [fetchData]);
+
+  // Audio siren trigger on Tier-1 Alerts
+  useEffect(() => {
+    if (tier1Alerts && tier1Alerts.length > 0) {
+      audioAlert.startEmergencyAlarmLoop();
+    } else {
+      audioAlert.stopEmergencyAlarmLoop();
+    }
+    return () => {
+      audioAlert.stopEmergencyAlarmLoop();
+    };
+  }, [tier1Alerts]);
 
   // Handle selecting a cell on map
   const handleSelectCell = async (cellId) => {
@@ -180,6 +213,33 @@ export default function App() {
     fetchData();
   };
 
+  // Audio control callbacks
+  const handleToggleMuteAudio = () => {
+    audioAlert.init();
+    const muted = audioAlert.toggleMute();
+    setIsAudioMuted(muted);
+    if (!muted) {
+      if (tier1Alerts && tier1Alerts.length > 0) {
+        audioAlert.startEmergencyAlarmLoop();
+      } else {
+        audioAlert.playTestChime();
+      }
+    }
+  };
+
+  const handleTestAudio = () => {
+    audioAlert.init();
+    audioAlert.playSirenPulse();
+  };
+
+  const handleSetAudioEnabled = (val) => {
+    audioAlert.setEnabled(val);
+    setIsAudioEnabled(val);
+    if (!val) {
+      setIsAudioMuted(true);
+    }
+  };
+
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-[#070b14] text-slate-100 font-main">
       
@@ -204,6 +264,10 @@ export default function App() {
           onSelectScenario={handleSelectScenario}
           onOpenHelp={() => setIsHelpModalOpen(true)}
           onOpenDispatchModal={(alert) => setDispatchModalAlert(alert)}
+          isAudioMuted={isAudioMuted}
+          isAudioEnabled={isAudioEnabled}
+          onToggleMuteAudio={handleToggleMuteAudio}
+          onTestAudio={handleTestAudio}
         />
 
         {/* Dynamic View Panel */}
@@ -296,7 +360,11 @@ export default function App() {
 
           {/* TAB 5: Settings */}
           {activeTab === 'settings' && (
-            <SettingsPanel />
+            <SettingsPanel 
+              isAudioEnabled={isAudioEnabled}
+              setIsAudioEnabled={handleSetAudioEnabled}
+              onTestAudio={handleTestAudio}
+            />
           )}
 
         </div>
